@@ -1,0 +1,37 @@
+name: starfall
+
+on:
+  schedule:
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: starfall
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render
+        env:
+          GITSTARFALL_TOKEN: ${{ secrets.GITSTARFALL_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 generate.py "$GITHUB_REPOSITORY_OWNER" -o out/starfall.svg
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # one commit, replaced every day, on a branch that does not count as a contribution
+          cd out
+          git init -q -b output
+          git config user.name "aliumutidiz"
+          git config user.email "68105991+aliumutidiz@users.noreply.github.com"
+          git add starfall.svg
+          git commit -qm "update"
+          git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push -qf "https://github.com/$GITHUB_REPOSITORY.git" output
