@@ -76,7 +76,8 @@ def sprite(name, inner="", attrs="", drive=None):
     """A film strip behind a window. Loops forever unless `drive` supplies its own frame track."""
     s = SPR[name]; k = s["n"]
     strip = drive or loop(s["axis"], [frame(s, i) for i in range(k)], k / s["fps"], "discrete")
-    return window(s["x"], s["y"], s["fw"], s["fh"], f'<image width="{s["w"]}" height="{s["h"]}" href="{uri(name)}">{strip}</image>', inner, attrs)
+    off = f' {s["axis"]}="{frame(s, -1)}"' if drive else ""
+    return window(s["x"], s["y"], s["fw"], s["fh"], f'<image{off} width="{s["w"]}" height="{s["h"]}" href="{uri(name)}">{strip}</image>', inner, attrs)
 
 
 def path(d, fill, extra="", inner=""):
@@ -94,41 +95,68 @@ def plan(info, rng):
         d["r"] = rng.random()
     days.sort(key=lambda d: (d["n"], d["r"]))                 # least to most, ties scattered over the sky
     if not days: return days
+    for d in days: d["r"] = rng.random()                      # decouple flight variance from sort order
     days[-1]["lv"] = 5
     nova, rest = days[-1], days[:-1]
     big = rest[-min(8, len(rest) // 4):] if len(rest) >= 4 else []
     small = rest[:len(rest) - len(big)]
     span = min(RUSH - FIRST, 1.1 * len(small) + 1)            # a quiet year does not have to wait around
+    k0 = (.8 / (len(small) + .8)) ** .70 if small else 0
     for i, d in enumerate(small):
-        d["go"] = FIRST + span * (i / max(1, len(small))) ** .60
-        d["fly"] = 1.35 + .35 * d["r"]
+        u = (((i + .8) / (len(small) + .8)) ** .70 - k0) / (1 - k0)
+        go = FIRST + span * u + (rng.uniform(-.04, .04) if i else 0)
+        d["go"] = max(FIRST, min(FIRST + span, go))
+        dist = math.hypot(FX - d["x"], FY - 9 - d["y"])
+        d["fly"] = .28 + .095 * math.sqrt(dist) + rng.uniform(-.06, .06)
     end = FIRST + span if small else FIRST
     for i, d in enumerate(big):
-        d["go"] = end + .35 + i * min(.72, (NOVA - .9 - end) / len(big)); d["fly"] = 1.45
+        d["go"] = end + .35 + i * min(.72, (NOVA - .9 - end) / len(big))
+        dist = math.hypot(FX - d["x"], FY - 9 - d["y"])
+        d["fly"] = .36 + .095 * math.sqrt(dist) + rng.uniform(-.04, .04)
     nova["go"], nova["fly"] = NOVA, 2.1
     for d in days: d["hit"] = d["go"] + d["fly"]
     return days
 
 
 # ------------------------------------------------------------------ scene pieces
+FALL_SPLINE = (.33, .06, .67, .39)                          # constant gravitational pull (v: 0.18x -> 1.85x)
+RISE_SPLINE = (.24, .60, .38, 1)                            # buoyant lift out of the fire, gentle settle
+
 STAR = {1: ("M-1 0h3v1h-3zM0-1h1v3h-1z", "#5f7ccc", "#a9c2ff"), 2: ("M-1 0h3v1h-3zM0-1h1v3h-1z", "#7fa8f2", "#e4eeff"),
         3: ("M-2 0h5v1h-5zM0-2h1v5h-1z", "#8fc0f6", "#ffffff"), 4: ("M-2 0h5v1h-5zM0-2h1v5h-1zM-1-1h3v3h-3z", "#f3b04e", "#fff3c4"),
         5: ("M-4 0h9v1h-9zM0-4h1v9h-1zM-2-1h5v3h-5zM-1-2h3v5h-3z", "#ffc65c", "#ffffff")}
-TRAIL = {1: (11, 1, "#8fb0ff"), 2: (14, 1, "#a8c6ff"), 3: (18, 1.4, "#c4dcff"), 4: (26, 2, "#ffc566"), 5: (46, 3, "#ffd98a")}
+TRAIL = {1: (10, "#8fb0ff", "#cfe0ff"), 2: (13, "#a8c6ff", "#e8f2ff"), 3: (17, "#c4dcff", "#ffffff"),
+         4: (24, "#f5ae4a", "#ffe6a3"), 5: (40, "#ffb84d", "#fff0bc")}
 
 
 def symbols():
     o = []
     for lv, (d, c, core) in STAR.items():
-        halo = {3: 5, 4: 7, 5: 15}.get(lv)
-        o.append(f'<g id="s{lv}">' + (f'<circle cx=".5" cy=".5" r="{halo}" fill="url(#{"gw" if lv > 3 else "gc"})"/>' if halo else "")
+        halo = {3: 5, 4: 7, 5: 14}.get(lv)
+        o.append(f'<g id="s{lv}">' + (f'<circle cx=".5" cy=".5" r="{halo}" fill="url(#{"gw" if lv > 3 else "gc"})" opacity=".82"/>' if halo else "")
                  + path(d, c) + (f'<path fill="{core}" d="M-1 0h3v1h-3zM0-1h1v3h-1z"/>' if lv > 3 else f'<path fill="{core}" d="M0 0h1v1h-1z"/>') + "</g>")
-    for lv, (L, w, c) in TRAIL.items():
-        halo = {1: 4, 2: 4.5, 3: 6, 4: 10, 5: 20}[lv]; h = [1.5, 1.5, 2, 3, 5][lv - 1]
-        o.append(f'<g id="c{lv}"><circle r="{halo}" fill="url(#{"gw" if lv > 3 else "gc"})"/>'
-                 f'<path fill="{c}" opacity=".28" d="M0-{w}L-{L} 0L0 {w}z"/><path fill="{c}" opacity=".6" d="M0-{w * .7:.1f}L-{L * .6:.0f} 0L0 {w * .7:.1f}z"/>'
-                 f'<path fill="#fff" d="M{h} 0L0 {h * .7:.1f}L-{h * 1.6:.1f} 0L0-{h * .7:.1f}z"/></g>')
-    o.append('<g id="up"><circle r="4" fill="url(#gw)"/><path fill="#ff8a2a" opacity=".55" d="M0-1L-9 0L0 1z"/><path fill="#ffe9a8" d="M-1-1h2v2h-2z"/></g>')
+    for lv, (L, c, hi) in TRAIL.items():
+        halo = {1: 3, 2: 3.5, 3: 5, 4: 8, 5: 15}[lv]
+        # pixel-stepped comet wake + trailing micro-sparks (scaled along -X as speed builds)
+        thick = 2 if lv == 5 else 1
+        y0 = -thick / 2
+        outer = f"M0 {n(y0)}h-{L}v{thick}h{L}z" + (f"M0-1.5h-{int(L * .42)}v3h{int(L * .42)}z" if lv >= 4 else "")
+        mid = f"M0 {n(y0)}h-{int(L * .62)}v{thick}h{int(L * .62)}z"
+        core_t = f"M0-.5h-{max(2, int(L * .28))}v1h{max(2, int(L * .28))}z"
+        dots = f"M-{int(L * .82)}-.5h1v1h-1zM-{L + 2} .5h1v1h-1z" + (f"M-{int(L * .55)}-1.5h1v1h-1zM-{L + 5}-.5h1v1h-1z" if lv >= 4 else "")
+        o.append(f'<g id="ct{lv}">{path(outer, c, " opacity=\".28\"")}{path(mid, hi, " opacity=\".6\"")}{path(core_t, "#fff", " opacity=\".85\"")}{path(dots, hi, " opacity=\".48\"")}</g>')
+        # pixel-art star head matching its resting star
+        if lv <= 2:
+            head = path("M-1.5-.5h3v1h-3zM-.5-1.5h1v3h-1z", hi) + path("M-.5-.5h1v1h-1z", "#fff")
+        elif lv == 3:
+            head = path("M-2.5-.5h5v1h-5zM-.5-2.5h1v5h-1z", c) + path("M-1.5-.5h3v1h-3zM-.5-1.5h1v3h-1z", "#fff")
+        elif lv == 4:
+            head = path("M-2.5-.5h5v1h-5zM-.5-2.5h1v5h-1zM-1.5-1.5h3v3h-3z", c) + path("M-1.5-.5h3v1h-3zM-.5-1.5h1v3h-1z", "#fff5cc") + path("M-.5-.5h1v1h-1z", "#fff")
+        else:
+            head = path("M-4.5-.5h9v1h-9zM-.5-4.5h1v9h-1zM-2.5-1.5h5v3h-5zM-1.5-2.5h3v5h-3z", c) + path("M-1.5-1.5h3v3h-3z", "#fff8dc") + path("M-.5-.5h2v1h-2z", "#fff")
+        o.append(f'<g id="ch{lv}"><circle r="{halo}" fill="url(#{"gw" if lv > 3 else "gc"})" opacity=".78"/>{head}</g>')
+    o.append('<g id="ut"><path fill="#ff8a2a" opacity=".32" d="M0-.5h-10v1h10zM-12 .5h1v1h-1z"/><path fill="#ffb94d" opacity=".65" d="M0-.5h-6v1h6z"/><path fill="#fff0b8" opacity=".85" d="M0-.5h-2.5v1h2.5z"/></g>')
+    o.append('<g id="uh"><circle r="3.4" fill="url(#gw)" opacity=".75"/><path fill="#ffae45" d="M-1.5-.5h3v1h-3zM-.5-1.5h1v3h-1z"/><path fill="#fff5cc" d="M-.5-.5h1v1h-1z"/></g>')
     o.append('<g id="ns"><circle cx=".5" cy=".5" r="5" fill="url(#gw)" opacity=".7"/><path fill="#ffae45" d="M-2 0h5v1h-5zM0-2h1v5h-1z"/><path fill="#ffe08a" d="M-1-1h3v3h-3z"/><path fill="#fffbe0" d="M0 0h1v1h-1z"/></g>')
     return "".join(o)
 
@@ -289,17 +317,22 @@ def calendar(info, days, rng, nova):
 
 def falling(days, rng):
     o = []
+    sp = " ".join(n(v) for v in FALL_SPLINE)
     for d in days:
         x0, y0 = d["x"] + .5, d["y"] + .5
-        x1, y1 = FX + (d["r"] - .5) * 14, FY - 7 - d["r"] * 5
-        side = 1 if d["r"] > .5 else -1
-        bend = 16 + 40 * abs(d["r"] - .5) * 2
-        cx, cy = x0 + (x1 - x0) * .42 + side * bend * .6, y0 + (y1 - y0) * .16 - 12
+        x1, y1 = FX + (d["r"] - .5) * 14, FY - 7 - rng.random() * 5
+        dx, dy = x1 - x0, y1 - y0
+        sway = rng.uniform(-14, 14) if abs(dx) < 35 else rng.uniform(-8, 8)
+        cx = x0 + dx * rng.uniform(.46, .58) + sway
+        cy = y0 + dy * rng.uniform(.16, .30)
         if d["lv"] == 5: o.append(stardust(d, ((x0, y0), (cx, cy), (x1, y1)), rng))
-        a, b = key(d["go"]), key(d["hit"])
-        o.append(f'<g visibility="hidden">{shown([(d["go"], d["hit"])])}<animateMotion dur="{n(T)}s" repeatCount="indefinite" calcMode="spline" rotate="auto" '
-                 f'keyPoints="0;0;1;1" keyTimes="0;{a};{b};1" keySplines="0 0 1 1;.55 0 .9 .6;0 0 1 1" path="M{n(x0)} {n(y0)}Q{n(cx)} {n(cy)} {n(x1)} {n(y1)}"/>'
-                 f'<use href="#c{d["lv"]}"/></g>')
+        go, hit = d["go"], d["hit"]
+        a, mid, b = key(go), key(go + d["fly"] * .42), key(hit)
+        tail = (f'<use href="#ct{d["lv"]}"><animateTransform attributeName="transform" type="scale" dur="{n(T)}s" repeatCount="indefinite" '
+                f'keyTimes="0;{a};{mid};{b};1" values=".08 1;.08 1;1 1;1.12 1;1 1"/></use>')
+        o.append(f'<g visibility="hidden">{shown([(go, hit)])}<animateMotion dur="{n(T)}s" repeatCount="indefinite" calcMode="spline" rotate="auto" '
+                 f'keyPoints="0;0;1;1" keyTimes="0;{a};{b};1" keySplines="0 0 1 1;{sp};0 0 1 1" path="M{n(x0)} {n(y0)}Q{n(cx)} {n(cy)} {n(x1)} {n(y1)}"/>'
+                 f'{tail}<use href="#ch{d["lv"]}"/></g>')
     return "".join(o)
 
 
@@ -309,7 +342,7 @@ def hush(nova):
             + track("opacity", [(0, 0), (nova - 2.6, 0), (nova - .7, .42), (nova - .04, .62), (nova, 0), (T, 0)]) + "</rect>")
 
 
-def ease(t, x1=.55, y1=0, x2=.9, y2=.6):
+def ease(t, x1=FALL_SPLINE[0], y1=FALL_SPLINE[1], x2=FALL_SPLINE[2], y2=FALL_SPLINE[3]):
     """Cubic-bezier easing, the same curve the falling stars use."""
     lo, hi = 0, 1
     for _ in range(24):
@@ -371,9 +404,14 @@ def night_sky(days, nova, rng, first_animal):
     first = nova + 1.1
 
     def rise(x, y, go, dur, lv, gone, pulse=""):
-        x0, y0 = FX + rng.gauss(0, 9), FY - 40 - rng.random() * 45
+        x0, y0 = FX + rng.gauss(0, 7), FY - 18 - rng.random() * 24
+        cx, cy = x0 + (x - x0) * rng.uniform(.16, .30), min(y0 - 22, y + (y0 - y) * rng.uniform(.10, .24))
+        a, mid, b = key(go), key(go + dur * .45), key(go + dur)
+        sp = " ".join(n(v) for v in RISE_SPLINE)
+        tail = (f'<use href="#ut"><animateTransform attributeName="transform" type="scale" dur="{n(T)}s" repeatCount="indefinite" '
+                f'keyTimes="0;{a};{mid};{b};1" values="1 1;1 1;.85 1;.08 1;1 1"/></use>')
         fly = (f'<g visibility="hidden">{shown([(go, go + dur)])}<animateMotion dur="{n(T)}s" repeatCount="indefinite" calcMode="spline" rotate="auto" keyPoints="0;0;1;1" '
-               f'keyTimes="0;{key(go)};{key(go + dur)};1" keySplines="0 0 1 1;.15 .6 .35 1;0 0 1 1" path="M{n(x0)} {n(y0)}Q{n(x0 + (x - x0) * .2)} {n(y + 6.)} {x + .5} {y + .5}"/><use href="#up"/></g>')
+               f'keyTimes="0;{a};{b};1" keySplines="0 0 1 1;{sp};0 0 1 1" path="M{n(x0)} {n(y0)}Q{n(cx)} {n(cy)} {x + .5} {y + .5}"/>{tail}<use href="#uh"/></g>')
         return fly, f'<g>{pulse}<use href="#s{lv}" x="{x}" y="{y}" visibility="hidden">{shown([(go + dur, gone)])}</use></g>'
 
     names = list(animals.ANIMALS); names = names[first_animal % len(names):] + names[:first_animal % len(names)]
@@ -432,7 +470,7 @@ def shooting(times):
     for t, x, y, dx, dy in times:
         o += (f'<g visibility="hidden">{shown([(t, t + .95)])}<animateMotion dur="{n(T)}s" repeatCount="indefinite" rotate="auto" keyPoints="0;0;1;1" keyTimes="0;{key(t)};{key(t + .95)};1" '
               f'calcMode="linear" path="M{x} {y}l{dx} {dy}"/><g>{track("opacity", [(0, 0), (t, 0), (t + .2, 1), (t + .6, .9), (t + .95, 0), (T, 0)])}'
-              '<path fill="#9fc0ff" opacity=".5" d="M0-.8L-48 0L0 .8z"/><path fill="#e8f1ff" d="M1-1h-3v2h3zM0-.5h-20v1h20z"/></g></g>')
+              '<path fill="#9fc0ff" opacity=".42" d="M0-.5h-34v1h34zM-38-.5h2v1h-2zM-43 .5h1v1h-1z"/><path fill="#d8e8ff" opacity=".78" d="M0-.5h-15v1h15z"/><path fill="#fff" d="M-1-.5h2v1h-2zM-.5-1h1v2h-1z"/></g></g>')
     return o
 
 
@@ -475,7 +513,7 @@ def odometer(days, total, x, y):
     for p in range(digits):
         place = 10 ** (digits - 1 - p)
         pts = [(t, -8 * (v // place % 10) if v >= place or place == 1 else 9) for t, v in marks]
-        o += window(cx, y, 5, 7, f'<use href="#reel" fill="{GOLD}">{track("y", pts, "discrete")}</use>')
+        o += window(cx, y, 5, 7, f'<use href="#reel" fill="{GOLD}" y="{0 if place == 1 else 9}">{track("y", pts, "discrete")}</use>')
         cx += 6
         if place in (1000, 1000000):
             on = next(t for t, v in marks if v >= place); off = [t for t, v in marks if t > HOLD_END and v < place][0]
