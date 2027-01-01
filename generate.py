@@ -303,7 +303,7 @@ def calendar(info, days, rng, nova):
         back = HOLD_END + 2.4 + d["col"] / 52 * 5 + d["r"] * .8
         d["back"] = back
         use = (f'<use href="#s{d["lv"]}" x="{d["x"]}" y="{d["y"]}">'
-               + track("visibility", [(0, "visible"), (d["go"], "hidden"), (back, "visible")], "discrete") + "</use>")
+               + track("opacity", [(0, 1), (d["go"] - .02, 1), (d["go"], 0), (back, 0), (back + 1.2, 1), (T, 1)]) + "</use>")
         groups.setdefault((d["lv"], int(d["r"] * 3)), []).append(use)
     for (lv, b), us in groups.items():
         if lv in twinkle: v, s = twinkle[lv]; o += f'<g>{loop("opacity", v, s + b * .7, begin=-b * 1.3)}{"".join(us)}</g>'
@@ -453,16 +453,22 @@ def aurora(nova):
 
 
 # ------------------------------------------------------------------ life around the fire
-def fireflies(rng):
+def fireflies(rng, steps):
+    zones = [((10, 44), (112, 150)), ((126, 174), (124, 148)), ((242, 272), (132, 148)), ((342, 412), (122, 166))]
     o = ""
-    for i in range(13):
-        x, y = rng.choice([(rng.uniform(8, 40), rng.uniform(112, 150)), (rng.uniform(138, 185), rng.uniform(120, 158)), (rng.uniform(335, 415), rng.uniform(118, 172)), (rng.uniform(240, 330), rng.uniform(135, 165))])
-        p = [(x + rng.uniform(-13, 13), y + rng.uniform(-9, 9)) for _ in range(4)]
+    for i in range(12):
+        (xa, xb), (ya, yb) = zones[i % len(zones)]
+        x, y = rng.uniform(xa, xb), rng.uniform(ya, yb)
+        p = [(x + rng.uniform(-11, 11), y + rng.uniform(-7, 7)) for _ in range(4)]
         d = f"M{n(x)} {n(y)}C" + " ".join(f"{n(a)} {n(b)}" for a, b in p[:2]) + f" {n(p[2][0])} {n(p[2][1])}S{n(p[3][0])} {n(p[3][1])} {n(x)} {n(y)}"
-        dur = rng.uniform(9, 17)
-        o += (f'<g><animateMotion dur="{n(dur)}s" begin="-{n(rng.uniform(0, 9))}s" repeatCount="indefinite" path="{d}"/>'
-              f'<g>{loop("opacity", [0, 1, .85, 0, 0, .9, 0], rng.uniform(3.2, 6), begin=-rng.uniform(0, 5))}<circle r="4.5" fill="url(#gy)"/><path fill="#fff3a0" d="M-1-1h2v2h-2z"/></g></g>')
-    return o
+        dur = rng.uniform(10, 18)
+        r_glow = 3.2 if i % 3 == 0 else 2.5
+        core = "#f5ffaa" if i % 2 else "#ffea84"
+        o += (f'<g><animateMotion dur="{n(dur)}s" begin="-{n(rng.uniform(0, 10))}s" repeatCount="indefinite" path="{d}"/>'
+              f'<g>{loop("opacity", [0, 0, .95, .7, .12, 0, 0, 0], rng.uniform(4.2, 7.2), begin=-rng.uniform(0, 6))}'
+              f'<circle cx=".5" cy=".5" r="{n(r_glow)}" fill="url(#gy)" opacity=".82"/><path fill="{core}" d="M0 0h1v1h-1z"/></g></g>')
+    dim = lerp_level(steps, [1, 1, .95, .8, .55, .35, .2, .15, .12], 1.2)
+    return f'<g opacity="1">{track("opacity", dim)}{o}</g>'
 
 
 def shooting(times):
@@ -517,7 +523,7 @@ def odometer(days, total, x, y):
         cx += 6
         if place in (1000, 1000000):
             on = next(t for t, v in marks if v >= place); off = [t for t, v in marks if t > HOLD_END and v < place][0]
-            o += f'<path fill="{GOLD}" visibility="hidden" d="M{cx} {y + 6}h1v2h-1zM{cx - 1} {y + 8}h1v1h-1z">{shown([(on, off)])}</path>'; cx += 3
+            o += f'<path fill="{GOLD}" visibility="hidden" d="M{cx} {y + 5}h1v2h-1zM{cx - 1} {y + 7}h1v1h-1z">{shown([(on, off)])}</path>'; cx += 3
     return o, cx
 
 
@@ -556,13 +562,13 @@ def sign(info, days, steps, nova):
         shares = [max(l["share"], .02) for l in langs] + ([max(rest, 0)] if rest > .005 else []); k = w / sum(shares)
         g, x = "", x0
         labels = [f"{l['name']} {l['share'] * 100:.0f}%" if l["share"] >= .01 else f"{l['name']}" for l in langs]
-        while labels and sum(font.small_w(t) + 10 for t in labels) - 5 > w: labels.pop()
-        lx = x0 + (w - sum(font.small_w(t) + 10 for t in labels) + 5) // 2
+        while labels and sum(font.small_w(t) + 9 for t in labels) - 4 > w: labels.pop()
+        lx = x0 + (w - sum(font.small_w(t) + 9 for t in labels) + 4) // 2
         for i, s in enumerate(shares):
             ww = round(s * k) if i < len(shares) - 1 else x1 - x; c = langs[i]["color"] if i < len(langs) else "#6d6480"
             g += path(f"M{x} {by}h{ww}v4h-{ww}z", c) + path(f"M{x} {by}h{ww}v1h-{ww}z", "#fff", ' opacity=".28"') + (path(f"M{x} {by}h1v4h-1z", "#130b14") if i else ""); x += ww
         for i, t in enumerate(labels):
-            g += path(f"M{lx} {y + 9}h3v3h-3z", langs[i]["color"]) + path(font.small(t, lx + 5, y + 8), CREAM); lx += font.small_w(t) + 10
+            g += path(f"M{lx} {y + 9}h3v3h-3z", langs[i]["color"]) + path(font.small(t, lx + 5, y + 8), CREAM); lx += font.small_w(t) + 9
         o.append(f'<g opacity="0">{track("opacity", [(0, 0), (swap, 0), (swap + .6, 1), (back, 1), (back + .5, 0), (T, 0)])}{g}</g>')
     # right: the odometer
     wid = len(f"{info['total']:,}") * 6; dx = 323
@@ -611,7 +617,7 @@ def render(info, first_animal=0):
         f'<g opacity="0">{track("opacity", lamp)}{image("lantern", inner=loop("opacity", [1, .93, 1, .9, .97, 1], 2.1))}</g>',
         f'<g opacity=".12">{track("opacity", owl)}{sprite("owl")}</g>',
         sprite("fox_dark"), f'<g opacity="0">{track("opacity", fox)}{sprite("fox")}</g>',
-        hush(nova) if days else "", calendar(info, days, rng, nova), reborn, steam(steps), smoke(steps), fire(steps, flares), bursts(days), fireflies(rng),
+        hush(nova) if days else "", calendar(info, days, rng, nova), reborn, steam(steps), smoke(steps), fire(steps, flares), bursts(days), fireflies(rng, steps),
         shooting([(9.5, 250, 22, -120, 26), (41, 330, 22, -150, 30), (56, 90, 24, 130, 22)]),
         nova_fx(nova, rng) if days else "", up, falling(days, rng)])
     footer = sign(info, days, steps, nova)
