@@ -169,7 +169,7 @@ def backdrop_stars(rng):
     pts = 0
     while pts < 120:
         x, y = rng.randrange(4, W - 4), int(rng.random() ** 1.2 * 86) + 2
-        if box(x, y) or (x < 40 and y > 24) or (x > 350 and y > 36) or (x > 382 and y < 38) or (32 < x < 210 and y < 28) or (x > 268 and 6 < y < 18): continue
+        if box(x, y) or (x < 40 and y > 24) or (x > 350 and y > 36) or (x > 382 and y < 38) or (32 < x < 146 and y < 28) or (x > 260 and 6 < y < 18): continue
         pts += 1; dust[1 + pts % 3] += f"M{x} {y}h1v1h-1z"
         if pts % 11 == 0:
             twinkles += path(f"M{x - 1} {y}h3v1h-3zM{x} {y - 1}h1v3h-1z", "#cfd8ff", ' opacity=".2"', loop("opacity", [.1, .1, 1, .1, .1], 3 + rng.random() * 4, begin=-rng.random() * 6))
@@ -285,7 +285,7 @@ def bursts(days):
 
 def calendar(info, days, rng, nova):
     lit = {(d["col"], d["row"]) for d in days}
-    ghosts = "".join(f"M{GX + d['col'] * PITCH} {GY + d['row'] * PITCH}h1v1h-1z" for d in info["days"])
+    ghosts = "".join(f"M{GX + d['col'] * PITCH} {GY + d['row'] * PITCH}h1v1h-1z" for d in info["days"] if not d["n"])
     months, last = "", -9
     seen = None
     for d in info["days"]:
@@ -296,7 +296,7 @@ def calendar(info, days, rng, nova):
                 months += font.small(name, GX + d["col"] * PITCH - 1, 35); last = d["col"]
             seen = m
     away = track("opacity", [(0, 1), (nova + .2, 1), (nova + 2, 0), (HOLD_END - .5, 0), (HOLD_END + 1.5, 1), (T, 1)]) if days else ""
-    o = f'<g>{away}{path(ghosts, "#39457f")}{path(months, "#8d95c6")}</g>'
+    o = f'<g>{away}{path(ghosts, "#2a3466", " opacity=\".62\"")}{path(months, "#7f87ba", " opacity=\".85\"")}</g>'
     twinkle = {1: ([1, .45, 1], 3.4), 2: ([1, .55, 1], 2.9), 3: ([1, .6, 1], 2.3), 4: ([1, .72, 1], 1.7)}
     groups = {}
     for d in days:
@@ -550,19 +550,19 @@ def sign(info, days, steps, nova):
         else: names.setdefault(lv + 1, []).append((a, b))
     for i, sp in names.items():
         s = STAGES[i] if i else "AWAITING STARS"
-        o.append(path(font.small(s, (x0 + x1) // 2 - len(s) * 2, y + 8), "#ffe3a0" if i > 5 else "#d99a5c", ' visibility="hidden"', shown(sp)))
+        o.append(path(font.small(s, (x0 + x1 - font.small_w(s)) // 2, y + 8), "#ffe3a0" if i > 5 else "#d99a5c", ' visibility="hidden"', shown(sp)))
     langs, rest = info["langs"][:4], 1 - sum(l["share"] for l in info["langs"][:4])
     if langs:
         shares = [max(l["share"], .02) for l in langs] + ([max(rest, 0)] if rest > .005 else []); k = w / sum(shares)
         g, x = "", x0
         labels = [f"{l['name']} {l['share'] * 100:.0f}%" if l["share"] >= .01 else f"{l['name']}" for l in langs]
-        while sum(len(t) * 4 + 9 for t in labels) - 5 > w: labels.pop()
-        lx = x0 + (w - sum(len(t) * 4 + 9 for t in labels) + 5) // 2
+        while labels and sum(font.small_w(t) + 10 for t in labels) - 5 > w: labels.pop()
+        lx = x0 + (w - sum(font.small_w(t) + 10 for t in labels) + 5) // 2
         for i, s in enumerate(shares):
             ww = round(s * k) if i < len(shares) - 1 else x1 - x; c = langs[i]["color"] if i < len(langs) else "#6d6480"
             g += path(f"M{x} {by}h{ww}v4h-{ww}z", c) + path(f"M{x} {by}h{ww}v1h-{ww}z", "#fff", ' opacity=".28"') + (path(f"M{x} {by}h1v4h-1z", "#130b14") if i else ""); x += ww
         for i, t in enumerate(labels):
-            g += path(f"M{lx} {y + 9}h3v3h-3z", langs[i]["color"]) + path(font.small(t, lx + 5, y + 8), CREAM); lx += len(t) * 4 + 9
+            g += path(f"M{lx} {y + 9}h3v3h-3z", langs[i]["color"]) + path(font.small(t, lx + 5, y + 8), CREAM); lx += font.small_w(t) + 10
         o.append(f'<g opacity="0">{track("opacity", [(0, 0), (swap, 0), (swap + .6, 1), (back, 1), (back + .5, 0), (T, 0)])}{g}</g>')
     # right: the odometer
     wid = len(f"{info['total']:,}") * 6; dx = 323
@@ -571,10 +571,16 @@ def sign(info, days, steps, nova):
     return "".join(o)
 
 
-def header():
-    o = image("logo", 11, 6) + path(font.big("STARLIGHT LOG", 38, 9), CREAM) + path(font.small("EVERY STAR IS A DAY OF CODE", 38, 20), "#7f88bd")
-    o += path("M121 12h138v1h-138z", "#3b4682")
-    x = 268; o += path(font.small("DUSK", x, 10), "#a3aad6"); x += 21
+def header(info):
+    who = f"@{info['login']}"
+    if len(who) > 20: who = who[:19] + "."
+    if info["days"]:
+        y0, y1 = info["days"][0]["date"][:4], info["days"][-1]["date"][:4]
+        span = y0 if y0 == y1 else f"{y0}-{y1}"
+        sub = f"{who} / {span}" if font.small_w(f"{who} / {span}") <= 145 else who
+    else: sub = who
+    o = image("logo", 11, 6) + path(font.big("STARLIGHT LOG", 38, 9), CREAM) + path(font.small(sub, 38, 20), "#7d85b8")
+    x = 264; o += path(font.small("DUSK", x, 10), "#9ca4d1"); x += font.small_w("DUSK") + 6
     for i, (step, sec) in enumerate(((8, 3.4), (9, 2.9), (11, 2.3), (13, 1.9), (0, 1.6)), 1):
         o += f'<g>{loop("opacity", [1, .6, 1], sec, begin=-i * .7)}<use href="#s{i}" x="{x}" y="12"/></g>'; x += step
     return o + path(font.small("SUPERNOVA", x + 10, 10), GOLD)
@@ -600,7 +606,7 @@ def render(info, first_animal=0):
     scene = "".join([
         image("night"), backdrop_stars(rng),
         f'<circle cx="402" cy="19" r="34" fill="url(#gm)">{loop("opacity", [1, .8, 1], 7)}</circle>', image("moon", 389, 5),
-        curtains, header(), village(), sprite("glitter"), light(steps, nova), nova_light(nova) if days else "",
+        curtains, header(info), village(), sprite("glitter"), light(steps, nova), nova_light(nova) if days else "",
         f'<g opacity="0">{track("opacity", lake)}{sprite("reflection")}</g>', shimmer,
         f'<g opacity="0">{track("opacity", lamp)}{image("lantern", inner=loop("opacity", [1, .93, 1, .9, .97, 1], 2.1))}</g>',
         f'<g opacity=".12">{track("opacity", owl)}{sprite("owl")}</g>',
@@ -614,7 +620,7 @@ def render(info, first_animal=0):
             f'<title id="t">{info["login"]}: {info["total"]:,} contributions in the last year, falling as stars into a campfire</title>'
             f'<style>image{{image-rendering:pixelated}}path,rect{{shape-rendering:crispEdges}}.ln path{{shape-rendering:auto}}</style><defs>{defs}</defs>'
             f'<g clip-path="url(#card)"><rect width="{W}" height="{H}" fill="#05060f"/><g clip-path="url(#view)"><g>{shake(nova) if days else ""}{scene}</g></g>{footer}</g>'
-            f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="4.5" fill="none" stroke="#3a3f78"/></svg>')
+            f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="4.5" fill="none" stroke="#222645"/></svg>')
 
 
 if __name__ == "__main__":
