@@ -572,7 +572,7 @@ def sign(info, days, steps, nova):
 
 
 def header(info):
-    who = f"@{info['login']}"
+    who = info["login"]
     if len(who) > 20: who = who[:19] + "."
     if info["days"]:
         y0, y1 = info["days"][0]["date"][:4], info["days"][-1]["date"][:4]
@@ -616,7 +616,7 @@ def render(info, first_animal=0):
         nova_fx(nova, rng) if days else "", up, falling(days, rng)])
     footer = sign(info, days, steps, nova)
     defs += "".join(f'<clipPath id="w{w}x{h}"><rect width="{w}" height="{h}"/></clipPath>' for w, h in sorted(WINDOWS))
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W * 2}" height="{H * 2}" role="img" aria-labelledby="t">'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W * 3}" height="{H * 3}" role="img" aria-labelledby="t">'
             f'<title id="t">{info["login"]}: {info["total"]:,} contributions in the last year, falling as stars into a campfire</title>'
             f'<style>image{{image-rendering:pixelated}}path,rect{{shape-rendering:crispEdges}}.ln path{{shape-rendering:auto}}</style><defs>{defs}</defs>'
             f'<g clip-path="url(#card)"><rect width="{W}" height="{H}" fill="#05060f"/><g clip-path="url(#view)"><g>{shake(nova) if days else ""}{scene}</g></g>{footer}</g>'
